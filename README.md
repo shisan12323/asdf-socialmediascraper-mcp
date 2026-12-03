@@ -69,3 +69,11 @@ asdf plugin remove socialmediascraper-mcp
 Node/npm remain separately managed prerequisites. A submitted shortname-index PR is a review request until merged; long-form plugin availability and index acceptance are recorded separately.
 
 [Official index review request #1197](https://github.com/asdf-vm/asdf-plugins/pull/1197) is open; this is not a merged shortname-index entry.
+
+## npm 10 and npm 12 compatibility
+
+The initial f841c1e installation evidence above is retained as history. A later compatibility issue was reproduced on real FreeBSD with npm12.2.2: npm12 reads package-lock.json rather than the original npm-shrinkwrap.json. The installer now copies the already SHA-verified immutable bytes to the compatible name inside its temporary stage, retaining both names. It refuses an unexpected existing alias and asserts byte equality after npm ci. No lock is regenerated and no dependency version, upstream client file, catalog, fee guard or minimum Node requirement is changed.
+
+[Actual compatibility matrix47046328810](https://github.com/shisan12323/asdf-socialmediascraper-mcp/actions/runs/47046328810) passed on Ubuntu24.04 x86_64/asdf0.20.2/Node22.23.5 with **npm10.9.9 and12.2.2**. Both jobs actually cloned this plugin, installed0.1.1, selected it, invoked its generated shim through the original18MCP assertions, checked both lock filenames against the original SHA2563668fd9e..., rejected ref/version/tampered-lock inputs, and uninstalled/removed the plugin. These are the same18unique cases repeated across npm versions, not36unique cases. The tested callback commit is `4e738ef06ef3a12bf39dc2310f32d73337f159be`; install callback SHA256 is `b4a9c54e175442e2326a22320e55c7de227307e562372e4003d6441ebfa76714`. Six current local guard checks also passed with network/npm blocked on those rejection paths. The forced network-timeout case and GUI/hosted OAuth/other-platform coverage remain unverified.
+
+This maintenance does not create another index application or imply [PR1197](https://github.com/asdf-vm/asdf-plugins/pull/1197) has merged. Source/history review is agent-assisted self-review, not independent human security approval. The free-client/paid-data/default-off boundaries above remain in force.

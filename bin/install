@@ -40,6 +40,14 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$stage/payload/libexec" "$stage/payload/bin"
 cp -R "$ASDF_DOWNLOAD_PATH/." "$stage/payload/libexec/"
+# npm 12 reads package-lock.json, not npm-shrinkwrap.json. Copy exactly the
+# already verified original bytes; refuse any unexpected existing alias.
+node --input-type=module - "$stage/payload/libexec" <<'JS'
+import {copyFileSync, constants} from 'node:fs';
+import {join} from 'node:path';
+const root = process.argv[2];
+copyFileSync(join(root, 'npm-shrinkwrap.json'), join(root, 'package-lock.json'), constants.COPYFILE_EXCL);
+JS
 : > "$stage/npm-userconfig"
 : > "$stage/npm-globalconfig"
 (
@@ -53,7 +61,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 const root = process.argv[2];
-const lock = JSON.parse(readFileSync(join(root, 'npm-shrinkwrap.json')));
+const originalLock = readFileSync(join(root, 'npm-shrinkwrap.json'));
+assert.deepEqual(readFileSync(join(root, 'package-lock.json')), originalLock);
+const lock = JSON.parse(originalLock);
 let count = 0;
 for (const [name, info] of Object.entries(lock.packages)) {
   if (!name || info.dev) continue;

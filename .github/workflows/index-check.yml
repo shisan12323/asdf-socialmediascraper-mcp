@@ -1,0 +1,100 @@
+name: Official asdf index proposal checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  index-proposal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ASDF_DATA_DIR: ${{ github.workspace }}/.asdf-index-tools
+      INDEX_BASE: 5ae60413cc624360e4bc15dba2afa63097a568cd
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Verify official asdf and prepare isolated index checkout
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            https://github.com/asdf-vm/asdf/releases/download/v0.20.2/asdf-v0.20.2-linux-amd64.tar.gz \
+            -o "$RUNNER_TEMP/index-asdf.tar.gz"
+          echo "6d45e6fab12f50a259b5643adf06a2e77af30a87300b4402440eda09af467a6d  $RUNNER_TEMP/index-asdf.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/index-asdf-bin" "$RUNNER_TEMP/index-source"
+          tar -xzf "$RUNNER_TEMP/index-asdf.tar.gz" -C "$RUNNER_TEMP/index-asdf-bin"
+          echo "$RUNNER_TEMP/index-asdf-bin" >> "$GITHUB_PATH"
+          git -C "$RUNNER_TEMP/index-source" init
+          git -C "$RUNNER_TEMP/index-source" remote add origin https://github.com/asdf-vm/asdf-plugins.git
+          git -C "$RUNNER_TEMP/index-source" fetch --depth=1 origin "$INDEX_BASE"
+          git -C "$RUNNER_TEMP/index-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/index-source" rev-parse HEAD)" = "$INDEX_BASE"
+      - name: Install exact author-prescribed tools in isolated asdf data
+        run: |
+          set -euo pipefail
+          asdf plugin add nodejs https://github.com/asdf-vm/asdf-nodejs.git
+          asdf plugin add shellcheck https://github.com/luizm/asdf-shellcheck.git
+          asdf plugin add shfmt https://github.com/luizm/asdf-shfmt.git
+          cd "$RUNNER_TEMP/index-source"
+          asdf install
+          echo "$ASDF_DATA_DIR/shims" >> "$GITHUB_PATH"
+      - name: Prepare only the new plugin entry and README row
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/index-source"
+          node --version
+          shellcheck --version
+          shfmt --version
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('plugins/socialmediascraper-mcp')
+          assert not path.exists()
+          path.write_text('repository = https://github.com/shisan12323/asdf-socialmediascraper-mcp.git\n')
+          readme = Path('README.md')
+          text = readme.read_text()
+          assert 'asdf-socialmediascraper-mcp' not in text
+          row = '| SocialMediaScraper MCP | [shisan12323/asdf-socialmediascraper-mcp](https://github.com/shisan12323/asdf-socialmediascraper-mcp) |'
+          lines = text.splitlines()
+          position = next(i for i, line in enumerate(lines) if line.startswith('| Solidity '))
+          lines.insert(position, row)
+          readme.write_text('\n'.join(lines) + '\n')
+          PY
+          git add --intent-to-add plugins/socialmediascraper-mcp
+          scripts/test_plugin.bash --file plugins/socialmediascraper-mcp
+      - name: Run official formatter and preserve unrelated baseline files
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/index-source"
+          # Enable the recursive Markdown glob intended by the official script.
+          bash -O globstar scripts/format.bash
+          python3 - <<'PY'
+          import subprocess
+          allowed = {'README.md', 'plugins/socialmediascraper-mcp'}
+          changed = subprocess.check_output(['git', 'diff', '--name-only', 'HEAD'], text=True).splitlines()
+          unrelated = [name for name in changed if name not in allowed]
+          if unrelated:
+              print('ASDF_INDEX_BASELINE_ONLY_FORMAT_RESTORED', unrelated)
+              subprocess.run(['git', 'restore', '--source=HEAD', '--', *unrelated], check=True)
+          changed = subprocess.check_output(['git', 'diff', '--name-only', 'HEAD'], text=True).splitlines()
+          assert set(changed) == allowed, changed
+          PY
+          scripts/test_plugin.bash --file plugins/socialmediascraper-mcp
+          git diff --check
+          echo ASDF_INDEX_NATIVE_TEST_AND_FORMAT_OK
+      - name: Emit exact public proposal text with checksums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/index-source"
+          python3 - <<'PY'
+          import base64, hashlib, os
+          from pathlib import Path
+          print('ASDF_INDEX_BASE_COMMIT=' + os.environ['INDEX_BASE'])
+          for name in ['README.md', 'plugins/socialmediascraper-mcp']:
+              data = Path(name).read_bytes()
+              text = base64.b64encode(data).decode()
+              print(f'ASDF_INDEX_FILE path={name} bytes={len(data)} sha256={hashlib.sha256(data).hexdigest()}')
+              chunks = [text[i:i+1000] for i in range(0, len(text), 1000)]
+              for i, chunk in enumerate(chunks):
+                  print(f'ASDF_INDEX_DATA path={name} chunk={i:04d} {chunk}')
+              print(f'ASDF_INDEX_FILE_END path={name} chunks={len(chunks)}')
+          PY

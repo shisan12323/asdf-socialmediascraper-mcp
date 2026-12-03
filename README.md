@@ -1,2 +1,69 @@
 # asdf-socialmediascraper-mcp
-asdf plugin for the existing SocialMediaScraper Node stdio client, checksummed source installation and real shim tests; no official shortname claim.
+
+Provider-maintained, MIT-licensed asdf plugin for the existing SocialMediaScraper Node stdio MCP development archive. Prepared with AI assistance. This is a source-plugin proposal pending actual asdf installation verification and index review. A public repository, planned CI or index PR alone is not proof of installation or official shortname availability.
+
+[SocialMediaScraper website](https://socialmediascraper.org/) · [API documentation](https://socialmediascraper.org/docs/) · [20 scenario guides](https://github.com/aistudio12/socialmediascraper-mcp/blob/724ae6103d7f12b5212e3e60ad5399f2b64fd36e/docs/skills/index.md)
+
+## Prerequisites and installation
+
+Install asdf separately. The planned test uses asdf0.20.2 on standard Ubuntu. This plugin also requires an existing Node.js>=20, npm, Bash, tar and Git. It does not install another runtime/plugin or alter shell profile files. Only0.1.1 is currently listed so that new releases cannot silently reuse old checksums. macOS, Windows and other architectures have not been verified.
+
+Use the complete Git URL, the installation form recommended by asdf. Source availability and verified installation are recorded separately: check the actual workflow result before relying on this proposal. This form does not depend on a merged shortname-index entry:
+
+```sh
+asdf plugin add socialmediascraper-mcp https://github.com/shisan12323/asdf-socialmediascraper-mcp.git
+asdf install socialmediascraper-mcp 0.1.1
+asdf set socialmediascraper-mcp 0.1.1
+asdf which socialmediascraper-mcp
+```
+
+Check the real workflow result before treating these prepared instructions as verified. The command is an MCP stdio server, not a CLI that prints a help/version screen. It waits for protocol input. For an MCP client, use the absolute path returned by `asdf which`; Node must also be on that client's PATH. Example configuration, replacing the command path:
+
+```json
+{
+  "mcpServers": {
+    "socialmediascraper": {
+      "command": "/absolute/path/from-asdf-which/socialmediascraper-mcp",
+      "env": {
+        "SOCIALMEDIASCRAPER_ENABLE_PAID_REQUESTS": "false",
+        "SOCIALMEDIASCRAPER_PROCESS_BUDGET_USD": "0"
+      }
+    }
+  }
+}
+```
+
+No GUI/model-client installation is claimed by a stdio test.
+
+## Local request planning
+
+The four Node tools are `search_operations`, `inspect_operation`, `preview_request` and `execute_request`. Search the dated bundled catalog, then inspect an operation before preparing inputs. Discovery/schema/previews require no provider key and do not fetch social data. A synthetic `preview_request` example is:
+
+```json
+{
+  "operation_id": "tiktok_profile",
+  "parameters": {"handle":"synthetic_asdf_example"},
+  "idempotency_key":"asdf-synthetic-preview"
+}
+```
+
+This is synthetic input, not a real user profile or provider response. A preview contains a planned URL, dated estimated costs, the idempotency key and `request_sent:false`. Unexpected fields or unknown operation IDs return errors. Inspect schemas rather than copying Node arguments into the distinct Python adapter.
+
+## Integrity, fees and scope
+
+The original v0.1.1 archive has35,283 bytes and SHA256 `98d24faf67114de1596645e40f5808fe514c0acec27a0b8c410aa735439fcc0e`. The download callback SHA256-verifies the archive, immutable dependency shrinkwrap and original smoke test before extraction/use, with a 60-second timeout per resource. Installation itself requires network access to GitHub and the public npm registry; local MCP discovery/previews do not require provider network calls. Install verifies the lock/test again, runs `npm ci --omit=dev --ignore-scripts`, checks all eight production dependency versions, and only then moves the staged installation into asdf's destination. npm user/global configuration is isolated for this public dependency install. License files are retained. No archive, binary or dependency code is committed to this plugin repository.
+
+The adapter/planner/executor/catalog and original release archive are unchanged. This is an installer, not a new SDK or an asdf-certified API provider. The archive is version0.1.1 while its unchanged MCP `serverInfo.version` reports0.1.0. The197-operation catalog is dated; current provider optional headers, fields, prices and availability may differ.
+
+The MIT client/plugin is free software. Real social-data execution needs a separate provider account, key and payment. `execute_request` is disabled by default; a user can deliberately enable it with the documented environment, positive process budget and explicit price/version confirmation. Local estimates/process budgets are not account-level billing caps. An ambiguous paid failure must not be automatically retried. This plugin does not permanently disable the adapter's opt-in execution feature.
+
+The intended CI performs real asdf add/install/set/shim calls and the original18 stdio assertions, with no provider key and paid execution disabled; it also checks unknown versions/refs, rejects a tampered lock, and verifies uninstall/plugin removal. The reusable smoke script retains its historical `HOMEBREW_MCP_PREVIEW_OK` marker name; no Homebrew installation is involved. Until that actual run succeeds, these remain planned checks. No hosted OAuth, live paid request or model call is claimed.
+
+## Removal
+
+```sh
+asdf uninstall socialmediascraper-mcp 0.1.1
+asdf plugin remove socialmediascraper-mcp
+```
+
+Node/npm remain separately managed prerequisites. A submitted shortname-index PR is a review request until merged; long-form plugin availability and index acceptance are recorded separately.

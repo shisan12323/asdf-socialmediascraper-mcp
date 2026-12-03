@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${ASDF_INSTALL_TYPE:-}" != version || "${ASDF_INSTALL_VERSION:-}" != 0.1.1 ]]; then
+  printf '%s\n' 'Only the checksummed version 0.1.1 is supported; refs and other versions are rejected.' >&2
+  exit 1
+fi
+: "${ASDF_DOWNLOAD_PATH:?asdf must provide ASDF_DOWNLOAD_PATH}"
+: "${ASDF_INSTALL_PATH:?asdf must provide ASDF_INSTALL_PATH}"
+command -v node >/dev/null || { printf '%s\n' 'Node.js >=20 is required.' >&2; exit 1; }
+command -v npm >/dev/null || { printf '%s\n' 'npm is required.' >&2; exit 1; }
+node -e 'if (Number(process.versions.node.split(".")[0]) < 20) process.exit(1)'
+node --input-type=module - "$ASDF_DOWNLOAD_PATH" "$ASDF_INSTALL_PATH" <<'JS'
+import {createHash} from 'node:crypto';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
+import {isAbsolute, join, resolve} from 'node:path';
+import {homedir} from 'node:os';
+const [source, destination] = process.argv.slice(2);
+if (!isAbsolute(destination) || resolve(destination) === '/' || resolve(destination) === homedir()) throw new Error('Invalid asdf installation destination');
+if (existsSync(destination) && readdirSync(destination).length) throw new Error('asdf installation destination must be empty');
+const pkg = JSON.parse(readFileSync(join(source, 'package.json')));
+if (pkg.name !== 'socialmediascraper-mcp' || pkg.version !== '0.1.1') throw new Error('Unexpected downloaded package');
+for (const [name, digest] of [
+  ['npm-shrinkwrap.json', '3668fd9e3a8b40dd516329dcb7929032765f7bdc87f00fb51d0c372895a0997f'],
+  ['smoke.cjs', 'ee67d4e7e003aeb912f4c802261c9c9a1b1c4255033247529ee7df7c1798a74c'],
+]) {
+  if (createHash('sha256').update(readFileSync(join(source, name))).digest('hex') !== digest) throw new Error('Downloaded resource SHA256 mismatch before installation');
+}
+JS
+
+stage=$(mktemp -d "${TMPDIR:-/tmp}/socialmediascraper-asdf-install.XXXXXX")
+destination_started=0
+cleanup() {
+  status=$?
+  rm -rf "$stage"
+  if [[ $status -ne 0 && $destination_started -eq 1 ]]; then
+    rm -rf "$ASDF_INSTALL_PATH"
+  fi
+}
+trap cleanup EXIT
+mkdir -p "$stage/payload/libexec" "$stage/payload/bin"
+cp -R "$ASDF_DOWNLOAD_PATH/." "$stage/payload/libexec/"
+: > "$stage/npm-userconfig"
+: > "$stage/npm-globalconfig"
+(
+  cd "$stage/payload/libexec"
+  env -u NODE_AUTH_TOKEN -u NPM_TOKEN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+    --userconfig "$stage/npm-userconfig" --globalconfig "$stage/npm-globalconfig" --registry https://registry.npmjs.org \
+    --cache "$stage/npm-cache"
+)
+node --input-type=module - "$stage/payload/libexec" <<'JS'
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+const root = process.argv[2];
+const lock = JSON.parse(readFileSync(join(root, 'npm-shrinkwrap.json')));
+let count = 0;
+for (const [name, info] of Object.entries(lock.packages)) {
+  if (!name || info.dev) continue;
+  assert.equal(JSON.parse(readFileSync(join(root, name, 'package.json'))).version, info.version);
+  count++;
+}
+assert.equal(count, 8);
+console.log(`ASDF_MCP_DEPENDENCY_LOCK_OK packages=${count}`);
+JS
+cat > "$stage/payload/bin/socialmediascraper-mcp" <<'SH'
+#!/bin/sh
+set -eu
+base=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+exec node "$base/libexec/src/cli.js" "$@"
+SH
+chmod +x "$stage/payload/bin/socialmediascraper-mcp"
+destination_started=1
+if [[ -d "$ASDF_INSTALL_PATH" ]]; then
+  rmdir "$ASDF_INSTALL_PATH"
+fi
+mv "$stage/payload" "$ASDF_INSTALL_PATH"
+printf '%s\n' 'ASDF_MCP_INSTALL_OK version=0.1.1'

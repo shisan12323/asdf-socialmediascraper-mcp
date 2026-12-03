@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${ASDF_INSTALL_TYPE:-}" != version || "${ASDF_INSTALL_VERSION:-}" != 0.1.1 ]]; then
+  printf '%s\n' 'Only the checksummed version 0.1.1 is supported; refs and other versions are rejected.' >&2
+  exit 1
+fi
+: "${ASDF_DOWNLOAD_PATH:?asdf must provide ASDF_DOWNLOAD_PATH}"
+command -v node >/dev/null || { printf '%s\n' 'Node.js >=20 is required before installation.' >&2; exit 1; }
+node -e 'if (Number(process.versions.node.split(".")[0]) < 20) process.exit(1)'
+node --input-type=module - "$ASDF_DOWNLOAD_PATH" <<'JS'
+import {existsSync, readdirSync} from 'node:fs';
+import {isAbsolute, resolve} from 'node:path';
+import {homedir} from 'node:os';
+const path = process.argv[2];
+if (!isAbsolute(path) || resolve(path) === '/' || resolve(path) === homedir()) throw new Error('Invalid asdf download destination');
+if (existsSync(path) && readdirSync(path).length) throw new Error('asdf download destination must be empty');
+JS
+
+stage=$(mktemp -d "${TMPDIR:-/tmp}/socialmediascraper-asdf-download.XXXXXX")
+destination_started=0
+cleanup() {
+  status=$?
+  rm -rf "$stage"
+  if [[ $status -ne 0 && $destination_started -eq 1 ]]; then
+    rm -rf "$ASDF_DOWNLOAD_PATH"
+  fi
+}
+trap cleanup EXIT
+
+node --input-type=module - "$stage" <<'JS'
+import {createHash} from 'node:crypto';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+const resources = [
+  ['https://github.com/aistudio12/socialmediascraper-mcp-node/releases/download/v0.1.1/socialmediascraper-mcp-0.1.1.tgz', 'source.tgz', '98d24faf67114de1596645e40f5808fe514c0acec27a0b8c410aa735439fcc0e'],
+  ['https://raw.githubusercontent.com/aistudio12/socialmediascraper-mcp-node/bd8a209862a32f5e713006b0451aa5ee10a4c816/examples/homebrew/npm-shrinkwrap.json', 'npm-shrinkwrap.json', '3668fd9e3a8b40dd516329dcb7929032765f7bdc87f00fb51d0c372895a0997f'],
+  ['https://raw.githubusercontent.com/aistudio12/socialmediascraper-mcp-node/bd8a209862a32f5e713006b0451aa5ee10a4c816/examples/homebrew/smoke.cjs', 'smoke.cjs', 'ee67d4e7e003aeb912f4c802261c9c9a1b1c4255033247529ee7df7c1798a74c'],
+];
+for (const [url, name, digest] of resources) {
+  const response = await fetch(url, {signal: AbortSignal.timeout(60_000)});
+  if (!response.ok) throw new Error(`Resource HTTP ${response.status}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (createHash('sha256').update(bytes).digest('hex') !== digest) throw new Error('Resource SHA256 mismatch');
+  writeFileSync(join(process.argv[2], name), bytes);
+}
+console.log('ASDF_MCP_DOWNLOAD_SHA256_OK resources=3');
+JS
+mkdir "$stage/source"
+tar -xzf "$stage/source.tgz" --strip-components=1 -C "$stage/source"
+cp "$stage/npm-shrinkwrap.json" "$stage/source/npm-shrinkwrap.json"
+cp "$stage/smoke.cjs" "$stage/source/smoke.cjs"
+destination_started=1
+mkdir -p "$ASDF_DOWNLOAD_PATH"
+cp -R "$stage/source/." "$ASDF_DOWNLOAD_PATH/"

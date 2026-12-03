@@ -1,0 +1,78 @@
+name: Real asdf installation verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ubuntu-asdf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ASDF_DATA_DIR: ${{ github.workspace }}/.asdf-test-data
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Verify published callback modes without repository writes
+        run: |
+          test "$GITHUB_REPOSITORY" = shisan12323/asdf-socialmediascraper-mcp
+          for callback in bin/download bin/install bin/list-all; do
+            test "$(git ls-files --stage "$callback" | cut -d ' ' -f 1)" = 100755
+          done
+          echo "TESTED_PLUGIN_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22.23.5
+      - name: Verify official asdf0.20.2 Linux binary
+        run: |
+          curl --fail --location --silent --show-error \
+            https://github.com/asdf-vm/asdf/releases/download/v0.20.2/asdf-v0.20.2-linux-amd64.tar.gz \
+            -o "$RUNNER_TEMP/asdf.tar.gz"
+          echo "6d45e6fab12f50a259b5643adf06a2e77af30a87300b4402440eda09af467a6d  $RUNNER_TEMP/asdf.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/asdf-bin"
+          tar -xzf "$RUNNER_TEMP/asdf.tar.gz" -C "$RUNNER_TEMP/asdf-bin"
+          echo "$RUNNER_TEMP/asdf-bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/asdf-bin/asdf" version
+      - name: Add the actual public Git plugin and install the locked release
+        run: |
+          asdf plugin add socialmediascraper-mcp https://github.com/shisan12323/asdf-socialmediascraper-mcp.git
+          test "$(git -C "$ASDF_DATA_DIR/plugins/socialmediascraper-mcp" rev-parse HEAD)" = "$TESTED_PLUGIN_COMMIT"
+          test "$(asdf list all socialmediascraper-mcp)" = 0.1.1
+          asdf install socialmediascraper-mcp 0.1.1
+          asdf set socialmediascraper-mcp 0.1.1
+          export PATH="$ASDF_DATA_DIR/shims:$PATH"
+          test "$(asdf which socialmediascraper-mcp)" = "$ASDF_DATA_DIR/installs/socialmediascraper-mcp/0.1.1/bin/socialmediascraper-mcp"
+          node "$ASDF_DATA_DIR/installs/socialmediascraper-mcp/0.1.1/libexec/smoke.cjs" "$ASDF_DATA_DIR/shims/socialmediascraper-mcp"
+          echo "ASDF_MCP_PUBLIC_PLUGIN_AND_SHIM_OK commit=$TESTED_PLUGIN_COMMIT"
+      - name: Reject unsupported refs and altered lock before installation
+        run: |
+          plugin="$ASDF_DATA_DIR/plugins/socialmediascraper-mcp"
+          if ASDF_INSTALL_TYPE=ref ASDF_INSTALL_VERSION=main ASDF_DOWNLOAD_PATH="$RUNNER_TEMP/rejected-ref" "$plugin/bin/download"; then
+            echo 'Unexpected ref acceptance' >&2; exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/rejected-ref"
+          if ASDF_INSTALL_TYPE=version ASDF_INSTALL_VERSION=0.1.2 ASDF_DOWNLOAD_PATH="$RUNNER_TEMP/rejected-version" "$plugin/bin/download"; then
+            echo 'Unexpected version acceptance' >&2; exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/rejected-version"
+          ASDF_INSTALL_TYPE=version ASDF_INSTALL_VERSION=0.1.1 ASDF_DOWNLOAD_PATH="$RUNNER_TEMP/negative-download" "$plugin/bin/download"
+          printf '\n' >> "$RUNNER_TEMP/negative-download/npm-shrinkwrap.json"
+          if ASDF_INSTALL_TYPE=version ASDF_INSTALL_VERSION=0.1.1 \
+              ASDF_DOWNLOAD_PATH="$RUNNER_TEMP/negative-download" ASDF_INSTALL_PATH="$RUNNER_TEMP/rejected-install" "$plugin/bin/install"; then
+            echo 'Altered lock unexpectedly accepted' >&2; exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/rejected-install"
+          echo ASDF_MCP_REF_VERSION_AND_LOCK_REJECTIONS_OK
+      - name: Uninstall and remove actual plugin
+        if: always()
+        run: |
+          if command -v asdf >/dev/null && [ -d "$ASDF_DATA_DIR/plugins/socialmediascraper-mcp" ]; then
+            if [ -d "$ASDF_DATA_DIR/installs/socialmediascraper-mcp/0.1.1" ]; then
+              asdf uninstall socialmediascraper-mcp 0.1.1
+            fi
+            asdf plugin remove socialmediascraper-mcp
+          fi
+          test ! -e "$ASDF_DATA_DIR/installs/socialmediascraper-mcp/0.1.1"
+          test ! -e "$ASDF_DATA_DIR/plugins/socialmediascraper-mcp"
+          rm -rf "$RUNNER_TEMP/negative-download"
+          echo ASDF_MCP_UNINSTALL_AND_PLUGIN_REMOVAL_OK
